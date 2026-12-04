@@ -7,7 +7,7 @@ The encoder and decoder are **100% SPARK-proved** at Level 2 — mathematically 
 ## Key properties
 
 - **Formally verified, including round-trip** — 1082 proof obligations across encoder, decoder, and the `CBOR.Properties` lemmas, 0 unproved (CVC5/Z3). `Decode (Encode (x)) = x` is machine-proved for every major type; see [SPARK proof status](#spark-proof-status).
-- **RFC 8949 compliant** — full well-formedness validation with shortest-form checking
+- **RFC 8949 decoder** with structural validation and a shortest-form policy for integer arguments
 - **No heap allocation** — stack-only, suitable for embedded and safety-critical systems
 - **Stateless** — `pragma Pure`, no global state, no side effects
 - **Zero dependencies** — only the Ada standard library
@@ -121,13 +121,17 @@ R := Decoding.Decode_All (Input, Check_UTF8 => True);
 
 ## Well-formedness validation
 
-The decoder enforces all RFC 8949 well-formedness requirements:
+The decoder checks CBOR structure and requires the shortest representation of
+integer arguments, including lengths and tag numbers. RFC 8949 permits longer
+representations of those arguments in well-formed CBOR. For example, both
+`01` and `18 01` encode integer 1. This decoder accepts `01` and returns
+`Err_Not_Well_Formed` for `18 01`. [RFC 8949 §4.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.1)
 
 | Check | Reference |
 |-------|-----------|
 | Reserved additional information 28-30 rejected | Section 3 |
 | Simple values 0-31 in two-byte form rejected | Section 3.3 |
-| Shortest-form encoding required for all arguments | Section 4.1 |
+| Shortest representation of integer arguments required by this decoder | Sections 4.1 and 4.2.1 |
 | Indefinite-length rejected for major types 0, 1, 6 | Section 3.2.6 |
 | Break code rejected outside indefinite-length containers | Section 3.2.1 |
 | Indefinite-length string chunks must match parent type | Section 3.2.3 |
@@ -139,7 +143,7 @@ The decoder enforces all RFC 8949 well-formedness requirements:
 | Status | Meaning |
 |--------|---------|
 | `OK` | Successful decode |
-| `Err_Not_Well_Formed` | RFC 8949 well-formedness violation |
+| `Err_Not_Well_Formed` | Invalid CBOR structure or a rejected non-shortest argument |
 | `Err_Truncated` | Input ends mid-item |
 | `Err_Trailing_Data` | Extra bytes after top-level item (strict mode) |
 | `Err_Depth_Exceeded` | Nesting exceeds `Max_Depth` (configurable, default 16) |
@@ -160,7 +164,7 @@ Total                     1082     57      1025           .          .
 
 No `pragma Assume` or `Justified` annotations — every obligation is machine-verified (z3 + cvc5, level 2, 30 s timeout). Committed evidence lives in `proof/`.
 
-`CBOR.Properties` proves the algebraic property `Decode (Encode (x)) = x` for every major type (integers, tags, array/map headers, simple values, booleans, null/undefined, and half/single/double float payload pass-through). The lemmas compose purely by contract: encoders publish a well-formed-head denotation of their output (`CBOR.Model`), and the decoder's postcondition guarantees both *completeness* (well-formed input decodes OK) and *soundness* (the decoded item equals the head's denotation). These lemmas are **not on the runtime path** — they are ghost code and compile away.
+`CBOR.Properties` proves the algebraic property `Decode (Encode (x)) = x` for every major type (integers, tags, array/map headers, simple values, booleans, null/undefined, and half/single/double float payload pass-through). The lemmas compose purely by contract: encoders publish a well-formed-head denotation of their output (`CBOR.Model`), and the decoder's postcondition guarantees both *completeness* (heads satisfying the model’s shortest-form and bounds conditions decode successfully) and *soundness* (the decoded item equals the head's denotation). These lemmas are **not on the runtime path** — they are ghost code and compile away.
 
 ### Running proofs locally
 
